@@ -1,0 +1,115 @@
+const originalTextElement = document.getElementById('originalText');
+const recordBtn = document.getElementById('recordBtn');
+const resultBox = document.getElementById('resultBox');
+const statusMessage = document.getElementById('statusMessage');
+const errorsCount = document.getElementById('errorsCount');
+const comparisonText = document.getElementById('comparisonText');
+
+// تعديل لدعم متصفح سفاري على الآيفون (webkitSpeechRecognition)
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+if (!SpeechRecognition) {
+    // رسالة تنبيهية تفصيلية لمستخدم الجوال
+    alert("تنبيه: متصفحك الحالي لا يدعم ميزة التعرف على الصوت.\n\n- إذا كنت تستخدم الآيفون: يرجى فتح الرابط عبر متصفح Safari الرسمى.\n- إذا كنت تستخدم أندرويد: يرجى فتح الرابط عبر متصفح Google Chrome.\n- تأكد من رفع الملف على رابط HTTPS");
+    recordBtn.disabled = true;
+    recordBtn.innerText = "الميزة غير مدعومة في هذا المتصفح";
+} else {
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.continuous = true; 
+
+    let isRecording = false;
+    let finalTranscript = "";
+
+    recordBtn.addEventListener('click', () => {
+        if (!isRecording) {
+            finalTranscript = "";
+            try {
+                recognition.start();
+            } catch (e) {
+                alert("يرجى التأكد من إعطاء صلاحية المايكروفون للمتصفح، وأن الرابط يعمل عبر بروتوكول آمن HTTPS");
+            }
+        } else {
+            recognition.stop();
+        }
+    });
+
+    recognition.onstart = () => {
+        isRecording = true;
+        recordBtn.innerText = "Recording... Click to Stop";
+        recordBtn.classList.add('recording');
+        resultBox.style.display = 'none';
+    };
+
+    recognition.onresult = (event) => {
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+            if (event.results[i].isFinal) {
+                finalTranscript += event.results[i][0].transcript + " ";
+            }
+        }
+    };
+
+    recognition.onend = () => {
+        isRecording = false;
+        recordBtn.innerText = "Start Recording & Reading";
+        recordBtn.classList.remove('recording');
+        if(finalTranscript.trim() !== "") {
+            analyzeReading(originalTextElement.innerText, finalTranscript);
+        } else {
+            statusMessage.innerText = "No speech detected. Please try again.";
+            statusMessage.style.color = "#e74c3c";
+            resultBox.style.display = 'block';
+        }
+    };
+
+    recognition.onerror = (event) => {
+        console.error("Speech recognition error", event.error);
+        if(event.error === 'not-allowed') {
+            alert("خطأ: تم رفض إذن استخدام المايكروفون. يرجى تفعيله من إعدادات المتصفح أو الهاتف.");
+        }
+    };
+}
+
+// (بقيت دالات cleanWord و analyzeReading كما هي بدون تغيير)
+function cleanWord(word) {
+    return word.toLowerCase().replace(/[.,\/#!$%\^&\*;:{}=\-_`~()’']/g, "").trim();
+}
+
+function analyzeReading(original, student) {
+    const origWords = original.match(/\S+/g) || [];
+    const studentWords = student.match(/\S+/g) || [];
+    const cleanStudentWords = studentWords.map(w => cleanWord(w));
+
+    let errors = 0;
+    let highlightedHtml = "";
+    let studentIdx = 0;
+
+    origWords.forEach((origWord) => {
+        const cleanOrig = cleanWord(origWord);
+        let found = false;
+        let lookAhead = Math.min(studentIdx + 4, cleanStudentWords.length);
+        
+        for (let i = studentIdx; i < lookAhead; i++) {
+            if (cleanStudentWords[i] === cleanOrig) {
+                studentIdx = i + 1;
+                found = true;
+                break;
+            }
+        }
+
+        if (found) {
+            highlightedHtml += `<span class="word-correct">${origWord}</span> `;
+        } else {
+            errors++;
+            highlightedHtml += `<span class="word-wrong">${origWord}</span> `;
+        }
+    });
+
+    statusMessage.innerText = "Analysis Completed!";
+    statusMessage.style.color = "#2c3e50";
+    errorsCount.innerText = `Total Errors: ${errors} / ${origWords.length} words`;
+    comparisonText.innerHTML = `<strong>Your Reading Results:</strong><br><br>${highlightedHtml}`;
+    resultBox.style.display = 'block';
+}
